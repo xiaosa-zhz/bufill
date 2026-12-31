@@ -1,3 +1,4 @@
+-- SPDX-License-Identifier: BSL-1.0
 add_rules("mode.debug", "mode.release", "mode.releasedbg")
 set_languages("c++20")
 

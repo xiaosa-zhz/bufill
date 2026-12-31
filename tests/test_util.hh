@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: BSL-1.0
 #ifndef BUFILL_TEST_UTIL_HH
 #define BUFILL_TEST_UTIL_HH
 
