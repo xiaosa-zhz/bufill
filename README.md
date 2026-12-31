@@ -4,4 +4,4 @@
 
 # How to use
 
-Just copy the `bufill.hh` header file wherever you want.
+Just copy the `bufill.hh` wherever you want. It is coroutine-based so C++20 or later is required.
