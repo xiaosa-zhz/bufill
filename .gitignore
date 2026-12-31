@@ -1,0 +1,6 @@
+.clice/
+.vscode/
+.xmake/
+build/
+clice.toml
+compile_commands.json

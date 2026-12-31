@@ -1,0 +1,138 @@
+#ifndef BUFILL_HH
+#define BUFILL_HH
+
+#include <cstring>
+#include <cstddef>
+#include <coroutine>
+#include <type_traits>
+#include <utility>
+#include <memory>
+#include <span>
+
+namespace bufill {
+
+namespace details {
+
+struct suspend_maybe {
+    constexpr bool await_ready() const noexcept { return is_ready; }
+    void await_suspend(std::coroutine_handle<>) const noexcept {}
+    constexpr void await_resume() const noexcept {}
+    bool is_ready = false;
+};
+
+} // namespace bufill::details
+
+template<typename T>
+    requires std::is_trivially_copyable_v<T>
+          && std::is_trivially_copy_assignable_v<T>
+          && std::is_trivially_destructible_v<T>
+class buffer_fill
+{
+public:
+    buffer_fill() = delete;
+    buffer_fill(const buffer_fill&) = delete;
+    buffer_fill& operator=(const buffer_fill&) = delete;
+
+    buffer_fill(buffer_fill&& other) noexcept
+        : handle(std::exchange(other.handle, {}))
+    {}
+
+    buffer_fill& operator=(buffer_fill&& other) noexcept {
+        buffer_fill(std::move(other)).swap(*this);
+        return *this;
+    }
+
+    ~buffer_fill() { if (handle) handle.destroy(); }
+
+    void swap(buffer_fill& other) noexcept {
+        std::swap(handle, other.handle);
+    }
+
+    friend void swap(buffer_fill& lhs, buffer_fill& rhs) noexcept {
+        lhs.swap(rhs);
+    }
+
+    class promise_type
+    {
+    public:
+        constexpr std::suspend_always initial_suspend() noexcept { return {}; }
+        constexpr std::suspend_always final_suspend() noexcept { return {}; }
+        void return_void() noexcept {}
+        void unhandled_exception() noexcept(false) { throw; }
+
+        buffer_fill get_return_object() noexcept {
+            return buffer_fill(std::coroutine_handle<promise_type>::from_promise(*this));
+        }
+
+        details::suspend_maybe yield_value(std::span<const T> data) noexcept {
+            const auto bsz = buffer.size();
+            const auto dsz = data.size();
+            if (dsz == 0) {
+                return { true };
+            }
+            if (bsz >= dsz) {
+                std::memcpy(buffer.data(), data.data(), dsz * sizeof(T));
+                buffer = buffer.subspan(dsz);
+                count += dsz;
+                return { true };
+            }
+            // try partial write
+            if (bsz > 0) {
+                std::memcpy(buffer.data(), data.data(), bsz * sizeof(T));
+                buffer = {};
+                count += bsz;
+                backlog = data.subspan(bsz);
+            } else {
+                backlog = data;
+            }
+            return { false };
+        }
+
+        details::suspend_maybe yield_value(const T& value) noexcept {
+            return yield_value(std::span<const T>(std::addressof(value), 1));
+        }
+
+    private:
+        friend buffer_fill;
+        std::span<T> buffer;
+        std::span<const T> backlog;
+        std::size_t count = 0;
+    };
+
+    bool done() const noexcept { return !handle || handle.done(); }
+
+    std::size_t write(std::span<T> buffer) {
+        if (done() || buffer.empty()) {
+            return 0;
+        }
+        promise_type& promise = handle.promise();
+        if (!promise.backlog.empty()) {
+            const auto bsz = buffer.size();
+            const auto dsz = promise.backlog.size();
+            if (bsz >= dsz) {
+                std::memcpy(buffer.data(), promise.backlog.data(), dsz * sizeof(T));
+                buffer = buffer.subspan(dsz);
+                promise.count += dsz;
+                promise.backlog = {};
+            } else {
+                std::memcpy(buffer.data(), promise.backlog.data(), bsz * sizeof(T));
+                promise.backlog = promise.backlog.subspan(bsz);
+                return bsz;
+            }
+        }
+        promise.buffer = buffer;
+        handle.resume();
+        return std::exchange(promise.count, 0);
+    }
+
+    std::size_t operator()(std::span<T> buffer) { return write(buffer); }
+
+private:
+    explicit buffer_fill(std::coroutine_handle<promise_type> h) noexcept : handle(h) {}
+
+    std::coroutine_handle<promise_type> handle;
+};
+
+} // namespace bufill
+
+#endif // BUFILL_HH
