@@ -21,6 +21,14 @@ struct suspend_maybe {
     bool is_ready = false;
 };
 
+template<typename CharT>
+inline constexpr bool is_char_type =
+    std::is_same_v<CharT, char> ||
+    std::is_same_v<CharT, wchar_t> ||
+    std::is_same_v<CharT, char8_t> ||
+    std::is_same_v<CharT, char16_t> ||
+    std::is_same_v<CharT, char32_t>;
+
 } // namespace bufill::details
 
 template<typename T>
@@ -91,6 +99,14 @@ public:
 
         details::suspend_maybe yield_value(const T& value) noexcept {
             return yield_value(std::span<const T>(std::addressof(value), 1));
+        }
+
+        details::suspend_maybe yield_value(const T* str) noexcept
+            requires details::is_char_type<T>
+        {
+            std::size_t len = 0;
+            while (str[len] != T()) ++len;
+            return yield_value(std::span<const T>(str, len));
         }
 
     private:
