@@ -14,11 +14,18 @@ namespace bufill {
 
 namespace details {
 
-struct suspend_maybe {
+class suspend_maybe
+{
+public:
+    suspend_maybe() = delete;
+    constexpr suspend_maybe(const suspend_maybe&) = default;
+    constexpr suspend_maybe& operator=(const suspend_maybe&) = default;
+    constexpr suspend_maybe(bool ready) noexcept : is_ready(ready) {}
     constexpr bool await_ready() const noexcept { return is_ready; }
     void await_suspend(std::coroutine_handle<>) const noexcept {}
     constexpr void await_resume() const noexcept {}
-    bool is_ready = false;
+private:
+    bool is_ready;
 };
 
 template<typename CharT>
@@ -64,10 +71,10 @@ public:
     class promise_type
     {
     public:
-        constexpr std::suspend_always initial_suspend() noexcept { return {}; }
-        constexpr std::suspend_always final_suspend() noexcept { return {}; }
-        void return_void() noexcept {}
-        void unhandled_exception() noexcept(false) { throw; }
+        static constexpr std::suspend_always initial_suspend() noexcept { return {}; }
+        static constexpr std::suspend_always final_suspend() noexcept { return {}; }
+        static constexpr void return_void() noexcept {}
+        static void unhandled_exception() noexcept(false) { throw; }
 
         buffer_fill get_return_object() noexcept {
             return buffer_fill(std::coroutine_handle<promise_type>::from_promise(*this));
@@ -77,13 +84,13 @@ public:
             const auto bsz = buffer.size();
             const auto dsz = data.size();
             if (dsz == 0) {
-                return { true };
+                return true;
             }
             if (bsz >= dsz) [[likely]] {
                 std::memcpy(buffer.data(), data.data(), dsz * sizeof(T));
                 buffer = buffer.subspan(dsz);
                 count += dsz;
-                return { true };
+                return true;
             }
             // try partial write
             if (bsz > 0) {
@@ -94,7 +101,7 @@ public:
             } else {
                 backlog = data;
             }
-            return { false };
+            return false;
         }
 
         details::suspend_maybe yield_value(const T& value) noexcept {
