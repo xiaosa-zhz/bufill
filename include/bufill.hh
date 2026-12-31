@@ -79,7 +79,7 @@ public:
             if (dsz == 0) {
                 return { true };
             }
-            if (bsz >= dsz) {
+            if (bsz >= dsz) [[likely]] {
                 std::memcpy(buffer.data(), data.data(), dsz * sizeof(T));
                 buffer = buffer.subspan(dsz);
                 count += dsz;
@@ -104,9 +104,9 @@ public:
         details::suspend_maybe yield_value(const T* str) noexcept
             requires details::is_char_type<T>
         {
-            std::size_t len = 0;
-            while (str[len] != T()) ++len;
-            return yield_value(std::span<const T>(str, len));
+            const T* cur = str;
+            while (*cur != T()) ++cur;
+            return yield_value(std::span<const T>(str, cur));
         }
 
     private:
@@ -123,7 +123,7 @@ public:
             return 0;
         }
         promise_type& promise = handle.promise();
-        if (!promise.backlog.empty()) {
+        if (!promise.backlog.empty()) [[unlikely]] {
             const auto bsz = buffer.size();
             const auto dsz = promise.backlog.size();
             if (bsz >= dsz) {
