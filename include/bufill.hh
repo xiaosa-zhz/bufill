@@ -7,7 +7,6 @@
 #include <coroutine>
 #include <type_traits>
 #include <utility>
-#include <memory>
 #include <span>
 
 namespace bufill {
