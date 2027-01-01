@@ -22,8 +22,8 @@ public:
     constexpr suspend_maybe& operator=(const suspend_maybe&) = default;
     constexpr suspend_maybe(bool ready) noexcept : is_ready(ready) {}
     constexpr bool await_ready() const noexcept { return is_ready; }
-    void await_suspend(std::coroutine_handle<>) const noexcept {}
-    constexpr void await_resume() const noexcept {}
+    static constexpr void await_suspend(std::coroutine_handle<>) noexcept {}
+    static constexpr void await_resume() noexcept {}
 private:
     bool is_ready;
 };
@@ -35,6 +35,11 @@ inline constexpr bool is_char_type =
     std::is_same_v<CharT, char8_t> ||
     std::is_same_v<CharT, char16_t> ||
     std::is_same_v<CharT, char32_t>;
+
+template<typename T>
+constexpr std::pair<T*, std::size_t> decompose(std::span<T> span) noexcept {
+    return { span.data(), span.size() };
+}
 
 } // namespace bufill::details
 
@@ -74,27 +79,27 @@ public:
         static constexpr std::suspend_always initial_suspend() noexcept { return {}; }
         static constexpr std::suspend_always final_suspend() noexcept { return {}; }
         static constexpr void return_void() noexcept {}
-        static void unhandled_exception() noexcept(false) { throw; }
+        [[noreturn]] static constexpr void unhandled_exception() noexcept(false) { throw; }
 
         buffer_fill get_return_object() noexcept {
             return buffer_fill(std::coroutine_handle<promise_type>::from_promise(*this));
         }
 
         details::suspend_maybe yield_value(std::span<const T> data) noexcept {
-            const auto bsz = buffer.size();
-            const auto dsz = data.size();
+            const auto [bptr, bsz] = details::decompose(buffer);
+            const auto [dptr, dsz] = details::decompose(data);
             if (dsz == 0) {
                 return true;
             }
             if (bsz >= dsz) [[likely]] {
-                std::memcpy(buffer.data(), data.data(), dsz * sizeof(T));
+                std::memcpy(bptr, dptr, dsz * sizeof(T));
                 buffer = buffer.subspan(dsz);
                 count += dsz;
                 return true;
             }
             // try partial write
             if (bsz > 0) {
-                std::memcpy(buffer.data(), data.data(), bsz * sizeof(T));
+                std::memcpy(bptr, dptr, bsz * sizeof(T));
                 buffer = {};
                 count += bsz;
                 backlog = data.subspan(bsz);
@@ -130,19 +135,18 @@ public:
             return 0;
         }
         promise_type& promise = handle.promise();
-        if (!promise.backlog.empty()) [[unlikely]] {
-            const auto bsz = buffer.size();
-            const auto dsz = promise.backlog.size();
-            if (bsz >= dsz) {
-                std::memcpy(buffer.data(), promise.backlog.data(), dsz * sizeof(T));
-                buffer = buffer.subspan(dsz);
-                promise.count += dsz;
-                promise.backlog = {};
-            } else {
-                std::memcpy(buffer.data(), promise.backlog.data(), bsz * sizeof(T));
+        if (!promise.backlog.empty()) {
+            const auto [bptr, bsz] = details::decompose(buffer);
+            const auto [dptr, dsz] = details::decompose(promise.backlog);
+            if (bsz < dsz) {
+                std::memcpy(bptr, dptr, bsz * sizeof(T));
                 promise.backlog = promise.backlog.subspan(bsz);
                 return bsz;
             }
+            std::memcpy(bptr, dptr, dsz * sizeof(T));
+            buffer = buffer.subspan(dsz);
+            promise.count += dsz;
+            promise.backlog = {};
         }
         promise.buffer = buffer;
         handle.resume();
@@ -153,7 +157,6 @@ public:
 
 private:
     explicit buffer_fill(std::coroutine_handle<promise_type> h) noexcept : handle(h) {}
-
     std::coroutine_handle<promise_type> handle;
 };
 
