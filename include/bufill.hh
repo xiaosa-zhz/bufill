@@ -77,19 +77,19 @@ public:
     public:
         static constexpr std::suspend_always initial_suspend() noexcept { return {}; }
         static constexpr std::suspend_always final_suspend() noexcept { return {}; }
+        [[noreturn]] static constexpr void unhandled_exception() { throw; }
         static constexpr void return_void() noexcept {}
-        [[noreturn]] static constexpr void unhandled_exception() noexcept(false) { throw; }
 
         buffer_fill get_return_object() noexcept {
             return buffer_fill(std::coroutine_handle<promise_type>::from_promise(*this));
         }
 
         details::suspend_maybe yield_value(std::span<const T> data) noexcept {
-            const auto [bptr, bsz] = details::decompose(buffer);
-            const auto [dptr, dsz] = details::decompose(data);
-            if (dsz == 0) {
+            if (data.empty()) {
                 return true;
             }
+            const auto [bptr, bsz] = details::decompose(buffer);
+            const auto [dptr, dsz] = details::decompose(data);
             if (bsz >= dsz) [[likely]] {
                 std::memcpy(bptr, dptr, dsz * sizeof(T));
                 buffer = buffer.subspan(dsz);
@@ -112,6 +112,7 @@ public:
             return yield_value(std::span<const T>(std::addressof(value), 1));
         }
 
+        // For null-terminated string only
         details::suspend_maybe yield_value(const T* str) noexcept
             requires details::is_char_type<T>
         {
