@@ -49,12 +49,12 @@ template<typename T>
 class buffer_fill
 {
 public:
-    buffer_fill() = delete;
+    buffer_fill() = default;
     buffer_fill(const buffer_fill&) = delete;
     buffer_fill& operator=(const buffer_fill&) = delete;
 
     buffer_fill(buffer_fill&& other) noexcept
-        : handle(std::exchange(other.handle, {}))
+        : handle(std::exchange(other.handle, nullptr))
     {}
 
     buffer_fill& operator=(buffer_fill&& other) noexcept {
